@@ -9,7 +9,7 @@ import { todayIST } from '../shared/periods';
 
 type Fields = Record<string, Record<string, unknown>>;
 let store: Map<string, Fields>;
-let geminiCalls = 0, geminiRecords: unknown[] = [], resendFail = false, resendSent: { to: string[]; subject: string; attachments: unknown[] }[] = [];
+let orCalls: any[] = [], anthropicCalls: any[] = [], failModels = new Set<string>(), geminiCalls = 0, geminiRecords: unknown[] = [], resendFail = false, resendSent: { to: string[]; subject: string; attachments: unknown[] }[] = [];
 const valueOf = (f: Record<string, unknown> | undefined) => (f ? (f.stringValue ?? (f.integerValue !== undefined ? Number(f.integerValue) : f.doubleValue ?? f.booleanValue ?? null)) : undefined);
 const idOf = (p: string) => p.split('/').pop()!;
 
@@ -24,6 +24,18 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = String(input), body = init?.body && typeof init.body === 'string' ? init.body : '';
   if (url.includes('oauth2.googleapis.com')) return json({ access_token: 't', expires_in: 3600 });
+  if (url.includes('openrouter.ai/api/v1/models')) return json({ data: [
+    { id: 'free/small:free', name: 'Small', context_length: 8000, pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } },
+    { id: 'free/big:free', name: 'Big', context_length: 131000, pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } },
+    { id: 'free/textonly:free', name: 'Text', context_length: 999999, pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
+    { id: 'paid/vision', name: 'Paid', context_length: 200000, pricing: { prompt: '0.01', completion: '0.02' }, architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } },
+  ] });
+  if (url.includes('api.anthropic.com')) { anthropicCalls.push({ headers: init?.headers, body: JSON.parse(body) }); return json({ content: [{ type: 'text', text: JSON.stringify({ records: geminiRecords }) }] }); }
+  if (url.includes('openrouter.ai')) {
+    if (failModels.has(JSON.parse(body).model)) return json({ error: 'down' }, 500);
+    orCalls.push({ headers: init?.headers, body: JSON.parse(body) });
+    return json({ choices: [{ message: { content: JSON.stringify({ records: geminiRecords }) } }] });
+  }
   if (url.includes('generativelanguage')) { geminiCalls++; return json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ records: geminiRecords }) }] } }] }); }
   if (url.includes('api.resend.com')) {
     if (resendFail) return json({ message: 'domain not verified' }, 403);
@@ -61,7 +73,7 @@ beforeAll(async () => {
   const der = new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey)); let bin = ''; der.forEach((b) => (bin += String.fromCharCode(b)));
   const privateKey = `-----BEGIN PRIVATE KEY-----\n${btoa(bin)}\n-----END PRIVATE KEY-----`;
   env = { FIRESTORE_PROJECT_ID: 'p', FIREBASE_CLIENT_EMAIL: 'a@b.c', FIREBASE_PRIVATE_KEY: privateKey, SESSION_SECRET: 's'.repeat(40), ACCESS_KEY: 'school-key', ADMIN_KEY: 'admin', GEMINI_API_KEY: 'g', RESEND_API_KEY: 'r', RESEND_FROM_EMAIL: 'reports@school.test', PRINCIPAL_EMAIL: 'principal@school.test' }; });
-beforeEach(() => { store = new Map(); geminiCalls = 0; resendFail = false; resendSent = []; vi.stubGlobal('fetch', fakeFetch);
+beforeEach(() => { store = new Map(); geminiCalls = 0; orCalls = []; anthropicCalls = []; failModels = new Set(); resendFail = false; resendSent = []; vi.stubGlobal('fetch', fakeFetch);
   geminiRecords = [
     { studentName: 'Asha Test', class: '8', section: 'A', reason: 'Missing ID card', originalReason: 'no id', confidence: 0.95 },
     { studentName: 'asha  test', class: 'VIII', section: 'a', reason: 'missing id card', originalReason: 'ID missing', confidence: 0.9 },
@@ -118,6 +130,68 @@ describe('upload pipeline', () => {
     expect(raw.stats).toMatchObject({ entries: 4, uniqueStudents: 2, uniqueStudentDays: 2, possibleDuplicates: 1 });
     expect(adj.stats).toMatchObject({ rawEntries: 4, entries: 3 });
     expect(raw.stats.byClass.map((c: any) => c.class)).toEqual(['6', '8', '10']);
+  });
+});
+
+import { onRequestPut as putAi, onRequestGet as getAi } from '../functions/api/ai/config';
+import { onRequestGet as listModels } from '../functions/api/ai/models';
+import { validateAiConfig } from '../shared/ai';
+const store_ai = (c: unknown) => store.set('system/ai', { json: { stringValue: JSON.stringify(c) } });
+const upWith = async (e: any) => ((await upload({ request: form(crypto.randomUUID()), env: e } as any)) as Response).json() as Promise<any>;
+
+describe('AI model selection', () => {
+  const orEnv = () => ({ ...env, OPENROUTER_API_KEY: 'sk-or-test' });
+  it('default is auto-free: picks the largest-context FREE image model, ignoring paid and text-only', async () => {
+    const d = await upWith(orEnv());
+    expect(d.extractedCount).toBe(4); expect(orCalls[0].body.model).toBe('free/big:free');
+    expect(orCalls[0].body.messages[0].content[1].image_url.url).toMatch(/^data:image\/jpeg;base64,/);
+    expect(orCalls[0].body.provider).toBeUndefined();
+    expect(valueOf(store.get(`uploadBatches/${d.batchId}`)!.aiModel)).toBe('openrouter:free/big:free');
+  });
+  it('auto-free falls back to the next free model when the first one is down', async () => {
+    failModels.add('free/big:free'); const d = await upWith(orEnv());
+    expect(d.status).toBe('completed'); expect(orCalls.map((c) => c.body.model)).toEqual(['free/small:free']);
+  });
+  it('privacy mode asks OpenRouter to avoid providers that store or train on data', async () => {
+    store_ai({ primary: { provider: 'openrouter', model: 'free/big:free' }, fallback: null, privacyStrict: true });
+    await upWith(orEnv()); expect(orCalls[0].body.provider).toEqual({ data_collection: 'deny' });
+  });
+  it('uses Claude directly when selected, with the fallback ready if it fails', async () => {
+    store_ai({ primary: { provider: 'anthropic', model: 'claude-sonnet-5-5' }, fallback: { provider: 'openrouter', model: 'auto-free' }, privacyStrict: false });
+    const d = await upWith({ ...orEnv(), ANTHROPIC_API_KEY: 'sk-ant-test' });
+    expect(anthropicCalls).toHaveLength(1); expect(orCalls).toHaveLength(0); expect(d.extractedCount).toBe(4);
+    expect(anthropicCalls[0].headers['x-api-key']).toBe('sk-ant-test'); expect(anthropicCalls[0].body.model).toBe('claude-sonnet-5-5');
+    expect(anthropicCalls[0].body.messages[0].content[0]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg' } });
+  });
+  it('falls through to the fallback when the primary provider key is missing', async () => {
+    store_ai({ primary: { provider: 'anthropic', model: 'claude-sonnet-5-5' }, fallback: { provider: 'openrouter', model: 'auto-free' }, privacyStrict: false });
+    const d = await upWith(orEnv()); expect(d.status).toBe('completed'); expect(anthropicCalls).toHaveLength(0); expect(orCalls).toHaveLength(1);
+  });
+  it('reports clearly when no model can be used', async () => {
+    const d = await upWith({ ...env, OPENROUTER_API_KEY: undefined, ANTHROPIC_API_KEY: undefined, GEMINI_API_KEY: undefined });
+    expect(d.status).toBe('failed'); expect(d.errors[0]).toMatch(/key .* is not set/i);
+  });
+  it('config validation', () => {
+    expect(validateAiConfig({ primary: { provider: 'gemini', model: 'auto-free' } }).error).toBeTruthy();
+    expect(validateAiConfig({ primary: { provider: 'x', model: 'm' } }).error).toBeTruthy();
+    expect(validateAiConfig({ primary: { provider: 'openrouter', model: 'a b' } }).error).toBeTruthy();
+    expect(validateAiConfig({ primary: { provider: 'anthropic', model: 'claude-opus-5-5' }, fallback: { provider: 'openrouter', model: 'auto-free' } }).ok?.fallback?.model).toBe('auto-free');
+  });
+  it('model list endpoint returns only image-capable models, free first', async () => {
+    const d: any = await (await (listModels as any)({ env })).json();
+    expect(d.models.map((m: any) => m.id)).toEqual(['free/big:free', 'free/small:free', 'paid/vision']);
+    expect(d.models[0].free).toBe(true); expect(d.models[2].free).toBe(false);
+  });
+  it('changing the model requires the administrator key and an available provider key', async () => {
+    const put = (body: unknown, e = { ...env, OPENROUTER_API_KEY: 'k' }) => (putAi as any)({ request: new Request('https://x/api/ai/config', { method: 'PUT', body: JSON.stringify(body) }), env: e }) as Promise<Response>;
+    const cfg = { primary: { provider: 'openrouter', model: 'free/big:free' }, fallback: null, privacyStrict: false };
+    expect((await put({ config: cfg, adminKey: 'wrong' })).status).toBe(403);
+    expect((await put({ config: { ...cfg, primary: { provider: 'anthropic', model: 'claude-opus-5-5' } }, adminKey: 'admin' })).status).toBe(400); // no Anthropic key yet
+    expect([...store.keys()]).not.toContain('system/ai');
+    expect((await put({ config: cfg, adminKey: 'admin' })).status).toBe(200);
+    const saved: any = await (await (getAi as any)({ env: { ...env, OPENROUTER_API_KEY: 'k' } })).json();
+    expect(saved.config.primary.model).toBe('free/big:free'); expect(saved.keys).toEqual({ openrouter: true, anthropic: false, gemini: true });
+    expect(JSON.stringify(saved)).not.toContain('sk-');
   });
 });
 

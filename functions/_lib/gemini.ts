@@ -34,9 +34,9 @@ Rules:
 If a row lists several students for one reason, return one record per student.`;
 }
 
-export async function extractFromImage(env: Env, image: { mime: string; base64: string }, knownReasons: string[]): Promise<{ records: Extracted[]; rejected: number }> {
+export async function extractFromImage(env: Env, image: { mime: string; base64: string }, knownReasons: string[], modelOverride?: string): Promise<{ records: Extracted[]; rejected: number }> {
   if (!env.GEMINI_API_KEY) throw new Error('The Gemini API key is not configured.');
-  const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = modelOverride || env.GEMINI_MODEL || 'gemini-2.5-flash';
   const body = JSON.stringify({
     contents: [{ parts: [{ text: buildPrompt(knownReasons) }, { inline_data: { mime_type: image.mime, data: image.base64 } }] }],
     generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0 },

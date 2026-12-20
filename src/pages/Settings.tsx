@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import PageHeader from '@/components/PageHeader';
+import AiPanel from '@/components/AiPanel';
 import { Badge, ErrorNote, Section, Skeleton, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
@@ -7,7 +8,7 @@ import { useFetch } from '@/hooks/useFetch';
 import { DEFAULT_SETTINGS, type Settings as S } from '@shared/types';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-interface Status { version: string; firestore: { ok: boolean; note: string }; gemini: { ok: boolean; note: string }; resend: { ok: boolean; note: string }; lastUpload: string | null; lastReport: string | null }
+interface Status { version: string; firestore: { ok: boolean; note: string }; ai: { ok: boolean; note: string }; resend: { ok: boolean; note: string }; lastUpload: string | null; lastReport: string | null }
 const fmt = (s: string | null) => (s ? new Date(s).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : 'Never');
 
 export default function Settings() {
@@ -59,7 +60,7 @@ export default function Settings() {
           <div className="grid gap-4">
             <Section title="System status">
               <ul className="divide-y divide-line">
-                {row('Firestore', status.data?.firestore)}{row('Gemini API', status.data?.gemini)}{row('Resend', status.data?.resend)}
+                {row('Firestore', status.data?.firestore)}{row('AI image reading', status.data?.ai)}{row('Resend', status.data?.resend)}
                 <li className="flex justify-between px-4 py-3 text-sm"><span>Last successful upload</span><span className="text-ink-soft">{status.data ? fmt(status.data.lastUpload) : '…'}</span></li>
                 <li className="flex justify-between px-4 py-3 text-sm"><span>Last successful report</span><span className="text-ink-soft">{status.data ? fmt(status.data.lastReport) : '…'}</span></li>
                 <li className="flex justify-between px-4 py-3 text-sm"><span>Version</span><span className="text-ink-soft">{status.data?.version ?? '…'}</span></li>
@@ -77,6 +78,7 @@ export default function Settings() {
               <button className="btn-primary mt-4" disabled={rot || !adminKey || newKey.length < 10}>{rot && <Spinner />} Rotate key</button>
             </form>
           </div>
+          <div className="lg:col-span-2"><AiPanel /></div>
         </div>
       )}
     </>

@@ -19,7 +19,7 @@ export interface StudentDoc {
 }
 export interface BatchDoc {
   batchId: string; uploadedAt: string; caughtDate: string; imageCount: number; extractedCount: number;
-  uncertainCount: number; duplicateCount: number; failedImages: number;
+  uncertainCount: number; duplicateCount: number; failedImages: number; aiModel?: string | null;
   processingStatus: 'pending' | 'processing' | 'completed' | 'partial' | 'failed'; error: string | null;
 }
 export interface Settings {

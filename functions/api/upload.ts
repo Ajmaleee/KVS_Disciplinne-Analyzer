@@ -1,7 +1,7 @@
 import type { Env } from '../_lib/env';
 import { json } from '../_lib/http';
 import { audit, commit, getDoc, isConflict, queryDocs, setDoc, wCreate, wUpsert, type Write } from '../_lib/firestore';
-import { extractFromImage } from '../_lib/gemini';
+import { buildChain, extractRecords, loadAiConfig } from '../_lib/vision';
 import { canonicalReason, isUncertain, makeStudentId, normaliseName, type Extracted } from '../../shared/validate';
 import { isDate, todayIST } from '../../shared/periods';
 import type { RecordDoc } from '../../shared/types';
@@ -46,12 +46,13 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const extracted: { img: number; e: Extracted }[] = [];
   try {
     const known = ((JSON.parse(String((await getDoc(env, 'system/reasons'))?.list ?? '[]')) as string[]) ?? []);
+    const cfg = await loadAiConfig(env), chain = await buildChain(env, cfg), usedModels = new Set<string>();
     const buffers = await Promise.all(files.map(async (f) => ({ mime: f.type, base64: toBase64(await f.arrayBuffer()) })));
     let next = 0;
     await Promise.all(Array.from({ length: Math.min(3, files.length) }, async () => {
       while (next < files.length) {
         const i = next++;
-        try { (await extractFromImage(env, buffers[i], known)).records.forEach((e) => extracted.push({ img: i, e })); }
+        try { const out = await extractRecords(env, buffers[i], known, chain, cfg.privacyStrict); usedModels.add(out.usedModel); out.records.forEach((e) => extracted.push({ img: i, e })); }
         catch (err) { failMsgs.push(`Photo ${i + 1}: ${err instanceof Error ? err.message : 'could not be read.'}`); }
       }
     }));
@@ -87,7 +88,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     const status = failMsgs.length === files.length ? 'failed' : failMsgs.length ? 'partial' : 'completed';
     const summary = { extractedCount: records.length, uncertainCount: records.filter((r) => r.uncertain).length, duplicateCount: records.filter((r) => r.duplicateStatus === 'possible_duplicate').length, failedImages: failMsgs.length };
-    writes.push(wUpsert(env, `uploadBatches/${batchId}`, { ...summary, processingStatus: status, error: failMsgs.join(' | ').slice(0, 900) || null }));
+    writes.push(wUpsert(env, `uploadBatches/${batchId}`, { ...summary, processingStatus: status, aiModel: [...usedModels].join(', ').slice(0, 200) || null, error: failMsgs.join(' | ').slice(0, 900) || null }));
     await commit(env, writes);
     await audit(env, 'upload', `${batchId} ${status} ${records.length} records`);
     return json({ batchId, status, ...summary, errors: failMsgs, records });

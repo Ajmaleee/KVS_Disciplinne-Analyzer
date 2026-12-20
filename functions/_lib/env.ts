@@ -5,6 +5,8 @@ export interface Env {
   SESSION_SECRET: string;
   ACCESS_KEY: string;
   ADMIN_KEY: string;
+  OPENROUTER_API_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   RESEND_API_KEY?: string;

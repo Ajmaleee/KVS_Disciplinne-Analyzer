@@ -38,7 +38,7 @@ export function HistoryDetail() {
     <>
       <PageHeader title="Upload details" description={`${when(b.uploadedAt)} · for ${prettyDate(String(b.caughtDate))}`} action={<Link to="/history" className="btn-secondary">All uploads</Link>} />
       <div className="panel p-4 mb-4 text-sm flex flex-wrap gap-x-6 gap-y-2 items-center">
-        <Badge kind={String(b.processingStatus)} /><span>{b.imageCount} photos</span><span>{b.extractedCount} records</span><span>{b.uncertainCount} uncertain</span><span>{b.duplicateCount} possible duplicates</span>
+        <Badge kind={String(b.processingStatus)} /><span>{b.imageCount} photos</span><span>{b.extractedCount} records</span><span>{b.uncertainCount} uncertain</span><span>{b.duplicateCount} possible duplicates</span>{b.aiModel && <span className="text-ink-soft">Read by {String(b.aiModel)}</span>}
         {b.error && <span className="text-bad w-full">{String(b.error)}</span>}
       </div>
       <Section title="Records in this upload">

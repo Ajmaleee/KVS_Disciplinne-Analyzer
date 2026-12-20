@@ -8,4 +8,4 @@ compatibility_date = "2025-01-01"
 crons = ["0,30 * * * *"]
 
 [vars]
-FIRESTORE_PROJECT_ID = "your-firebase-project-id"
+FIRESTORE_PROJECT_ID = "pm-shri-kv-1-pkd"

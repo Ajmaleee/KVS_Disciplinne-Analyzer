@@ -14,9 +14,16 @@ Records are append-only: there is no edit or delete in the app.
 5. Firestore needs no manual indexes for this app: every query uses a single field. `firestore.indexes.json` is intentionally empty.
 6. Put the project id in `wrangler.toml` and `worker/wrangler.toml` (`FIRESTORE_PROJECT_ID`).
 
-## 2. Gemini
-aistudio.google.com/apikey > Create API key. Default model is `gemini-2.5-flash`; set `GEMINI_MODEL` to change it.
-Check Google's current model list: older model names are retired over time.
+## 2. Image reading: choose the AI in Settings (administrator)
+Settings > **AI image reading** lets the administrator pick the provider and model, plus an optional fallback used if the primary fails.
+Changes need `ADMIN_KEY`, and a provider can only be chosen once its key secret exists.
+- **OpenRouter** (`OPENROUTER_API_KEY`): the model list is loaded live from OpenRouter (image-capable models only, free first), so nothing goes stale.
+  **Automatic** mode (default) uses the three free vision models with the largest context, in turn, and survives model retirements.
+- **Claude API** (`ANTHROPIC_API_KEY`): presets for Claude Sonnet 5.5, Opus 5.5 and Haiku 5.5, or any model ID. To switch later: add the secret, choose Claude as primary, keep a free model as fallback if you like.
+- **Gemini API** (`GEMINI_API_KEY`): optional.
+- Before anything is saved, the app uses whichever provider key exists (OpenRouter free, else Gemini, else Claude).
+- **Privacy:** free models may be served by providers that log or train on prompts, and prompts contain student names. Use synthetic lists with free models. Turn on *Strict privacy* (OpenRouter only sends to providers that do not store or train on data; many free models become unavailable) or use the Claude API for real records.
+- Each upload records which model read it (shown in Upload History). "Test connection" checks the key and model name only, not image quality; test accuracy with a synthetic photo.
 
 ## 3. Resend
 1. resend.com > Domains > Add your domain (a school or personal domain you control; you cannot verify a gmail.com address).
@@ -31,7 +38,7 @@ Check Google's current model list: older model names are retired over time.
 4. Settings > Variables and Secrets (Production): add as **Secrets**:
    `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` (paste the key including the BEGIN/END lines; `\n` escapes also work),
    `SESSION_SECRET` (32+ random characters), `ACCESS_KEY` (initial shared key), `ADMIN_KEY` (different from ACCESS_KEY),
-   `GEMINI_API_KEY`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `PRINCIPAL_EMAIL`. Add `FIRESTORE_PROJECT_ID` as a plain variable.
+   `OPENROUTER_API_KEY` (and later `ANTHROPIC_API_KEY`), `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `PRINCIPAL_EMAIL`. `FIRESTORE_PROJECT_ID` is already set to `pm-shri-kv-1-pkd` in `wrangler.toml`; add as a plain variable.
 5. Redeploy. Each push to the main branch deploys automatically.
 
 ## 5. Scheduled Worker (weekly report)
@@ -42,7 +49,7 @@ npx wrangler deploy
 # then set the same secrets on the Worker:
 npx wrangler secret put FIREBASE_CLIENT_EMAIL   # repeat for FIREBASE_PRIVATE_KEY, RESEND_API_KEY, RESEND_FROM_EMAIL, PRINCIPAL_EMAIL
 ```
-The Worker has no GEMINI or session secrets. `FIRESTORE_PROJECT_ID` is in `worker/wrangler.toml`.
+The Worker needs no AI or session secrets. `FIRESTORE_PROJECT_ID` is in `worker/wrangler.toml`.
 **Cron:** `0,30 * * * *` (every 30 minutes, UTC). Each tick checks the day/time configured in Settings in Asia/Kolkata
 (default Monday 07:30), then sends the previous Monday to Sunday report once. The send is idempotent per week (log id `weekly-<Monday>`),
 so repeated ticks never send twice, and a failed send is retried automatically on the next ticks that day. Delivery can be up to 30 minutes late.

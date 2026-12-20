@@ -13,7 +13,7 @@ export function Bars({ data, x, y = 'entries', height = 220, horizontal = false 
           {horizontal ? (<><XAxis type="number" tick={AX} allowDecimals={false} /><YAxis type="category" dataKey={x} tick={AX} width={110} /></>)
             : (<><XAxis dataKey={x} tick={AX} interval="preserveStartEnd" /><YAxis tick={AX} allowDecimals={false} width={32} /></>)}
           <Tooltip cursor={{ fill: '#FFF4CC' }} />
-          <Bar dataKey={y} fill="#F2B705" stroke="#B88A00" radius={[2, 2, 0, 0]} />
+          <Bar dataKey={y} fill="#F2B705" stroke="#B88A00" radius={[2, 2, 0, 0]} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -27,7 +27,7 @@ export function Lines({ data, x, series, height = 240 }: { data: Record<string, 
           <CartesianGrid stroke={GRID} vertical={false} />
           <XAxis dataKey={x} tick={AX} interval="preserveStartEnd" /><YAxis tick={AX} allowDecimals={false} width={32} />
           <Tooltip />{series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
-          {series.map((s, i) => <Line key={s} type="monotone" dataKey={s} stroke={PALETTE[i % PALETTE.length]} strokeWidth={2} dot={false} />)}
+          {series.map((s, i) => <Line key={s} type="monotone" dataKey={s} stroke={PALETTE[i % PALETTE.length]} strokeWidth={2} dot={false} isAnimationActive={false} />)}
         </LineChart>
       </ResponsiveContainer>
     </div>

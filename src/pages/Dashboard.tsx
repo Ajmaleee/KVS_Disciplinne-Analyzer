@@ -52,11 +52,11 @@ export default function Dashboard() {
           <Section title="Entries per day" note="Days with no records show as zero.">{s.entries ? <Bars data={days} x="label" /> : <Empty title="No entries in this period" hint="Upload a defaulter list to see data here." />}</Section>
           <Section title="Entries by class" note="Raw counts, not a share of each class.">{s.entries ? <Bars data={classes} x="class" /> : <Empty title="No entries in this period" />}</Section>
 
-          <Section title="Reasons" note={s.byReason.length ? `Most common: ${s.byReason[0].reason}. Least common: ${s.byReason[s.byReason.length - 1].reason}.` : undefined}>
+          <Section title="Reasons" className="lg:col-span-2" note={s.byReason.length ? `Most common: ${s.byReason[0].reason}. Least common: ${s.byReason[s.byReason.length - 1].reason}.` : undefined}>
             {s.byReason.length ? <Bars horizontal height={Math.max(160, s.byReason.length * 34)} data={s.byReason.slice(0, 10)} x="reason" /> : <Empty title="No entries in this period" />}
           </Section>
 
-          <Section title="Most frequently caught students" note={`Entries in ${prettyRange(f)}`}>
+          <Section title="Most frequently caught students" className="lg:col-span-2" note={`Entries in ${prettyRange(f)}`}>
             {s.topStudents.length ? (
               <TableWrap><thead><tr>{['Student', 'Class', 'Entries', 'Most common reason', 'Last recorded'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
                 <tbody>{s.topStudents.map((x) => (

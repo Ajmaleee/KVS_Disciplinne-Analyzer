@@ -19,7 +19,7 @@ export const Spinner = () => <Loader2 size={16} className="animate-spin" aria-hi
 
 export function Section({ title, note, children, className = '' }: { title: string; note?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={`panel ${className}`}>
+    <section className={`panel min-w-0 ${className}`}>
       <div className="px-4 pt-4 pb-2 border-b border-line"><h2 className="text-base font-semibold">{title}</h2>{note && <p className="text-xs text-ink-mute mt-0.5">{note}</p>}</div>
       <div>{children}</div>
     </section>
