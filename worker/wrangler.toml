@@ -1,0 +1,11 @@
+# Companion scheduled Worker (reporting). Implemented in Phase 4.
+name = "kvs-discipline-cron"
+main = "index.ts"
+compatibility_date = "2025-01-01"
+
+[triggers]
+# Every 30 min. The Worker checks the configured day/time in Asia/Kolkata (default Monday 07:30) and the send is idempotent per week.
+crons = ["0,30 * * * *"]
+
+[vars]
+FIRESTORE_PROJECT_ID = "your-firebase-project-id"
