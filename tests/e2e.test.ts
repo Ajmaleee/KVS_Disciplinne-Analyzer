@@ -96,7 +96,9 @@ describe('upload pipeline', () => {
     expect(students).toHaveLength(2); // Asha (twice, same student) and Bhanu; the unnamed row creates no student
     const asha = [...store.entries()].find(([k, v]) => k.startsWith('students/') && valueOf(v.name) === 'Asha Test')![1];
     expect(valueOf(asha.totalRecordedIncidents)).toBe(2);
-    expect(JSON.parse(valueOf(store.get('system/reasons')!.list) as string)).toContain('Missing ID card'); // case variants unified
+    expect(JSON.parse(valueOf(store.get('system/reasons')!.list) as string)).toEqual([]); // the four standard categories are built in, not learned
+    expect(d.newCategories).toEqual([]);
+    expect(d.records.filter((r: any) => r.studentName?.toLowerCase().startsWith('asha')).every((r: any) => r.reason === 'Missing ID card')).toBe(true); // case variants unified
   });
   it('is idempotent: the same upload key is rejected without calling Gemini again', async () => {
     const key = crypto.randomUUID(); await up(form(key)); const calls = geminiCalls;
@@ -138,6 +140,25 @@ import { onRequestGet as listModels } from '../functions/api/ai/models';
 import { validateAiConfig } from '../shared/ai';
 const store_ai = (c: unknown) => store.set('system/ai', { json: { stringValue: JSON.stringify(c) } });
 const upWith = async (e: any) => ((await upload({ request: form(crypto.randomUUID()), env: e } as any)) as Response).json() as Promise<any>;
+
+describe('categories end to end', () => {
+  const recs = (...rows: [string, string, string][]) => rows.map(([name, reason, original]) => ({ studentName: name, class: '8', section: 'A', reason, originalReason: original, confidence: 0.95 }));
+  it('maps by meaning, creates a new category once, and remembers it for later uploads', async () => {
+    geminiRecords = recs(['Ravi Test', 'Uniform problem', 'sandals'], ['Sam Test', 'Untrimmed nails', 'nails not cut'], ['Tia Test', 'untrimmed nail', 'nails']);
+    const d1: any = await up(form(crypto.randomUUID())).then((r) => r.json());
+    expect(d1.records.map((r: any) => r.reason)).toEqual(['Improper footwear', 'Untrimmed nails', 'Untrimmed nails']);
+    expect(d1.newCategories).toEqual(['Untrimmed nails']);
+    expect(JSON.parse(valueOf(store.get('system/reasons')!.list) as string)).toEqual(['Untrimmed nails']);
+    geminiRecords = recs(['Una Test', 'UNTRIMMED NAILS', 'nails again']);
+    const d2: any = await up(form(crypto.randomUUID())).then((r) => r.json());
+    expect(d2.records[0].reason).toBe('Untrimmed nails'); expect(d2.newCategories).toEqual([]);
+  });
+  it('same student with two different violations on one day is not a duplicate; the same one twice is', async () => {
+    geminiRecords = recs(['Ravi Test', 'x', 'shoes'], ['Ravi Test', 'x', 'no id'], ['Ravi Test', 'x', 'sandals']);
+    const d: any = await up(form(crypto.randomUUID())).then((r) => r.json());
+    expect(d.records.map((r: any) => r.duplicateStatus)).toEqual(['none', 'none', 'possible_duplicate']);
+  });
+});
 
 describe('AI model selection', () => {
   const orEnv = () => ({ ...env, OPENROUTER_API_KEY: 'sk-or-test' });

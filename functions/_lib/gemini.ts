@@ -26,12 +26,17 @@ Rules:
 - studentName: exactly as written. If unreadable or missing, return null. Never invent or complete a name.
 - class: the class number 1 to 12 as written (convert Roman numerals). If missing or unreadable, return null. Never guess.
 - section: a single letter if written, otherwise null.
+- reason: the CATEGORY of the violation, chosen by MEANING, not by exact wording. Standard categories:
+  "Improper hair" (untidy, long, dyed, gelled hair), "Improper haircut" (wrong hairstyle or haircut, hair needing a cut),
+  "Improper footwear" (any shoes, sandals, slippers, socks-and-shoes problem), "Missing ID card" (ID / identity card not worn or missing).
+  Example: "shoes not proper" -> "Improper footwear"; "no id" -> "Missing ID card".
+  Use a standard or existing category whenever the meaning fits.${knownReasons.length ? `\n  Existing categories: ${knownReasons.slice(0, 60).join('; ')}.` : ''}
+  Only if NONE fits, invent ONE short new label (2 to 4 words, e.g. "Improper belt", "Untrimmed nails") and reuse that exact label for every similar violation.
 - originalReason: the reason exactly as written, or null.
-- reason: a short standard label for the originalReason, e.g. "Improper footwear", "Missing ID card", "Incomplete uniform", "Incorrect uniform". Treat similar wordings as the same label.${knownReasons.length ? `\n  Reuse one of these existing labels whenever the meaning matches: ${knownReasons.slice(0, 40).join('; ')}. Create a new label only if none fits.` : ''}
 - confidence: 0 to 1, how sure you are the whole row was read correctly. Use below 0.7 for blurry, ambiguous or partly guessed rows.
 - Do not skip unclear rows; include them with low confidence and null fields.
 - If the image has no defaulter list, return an empty records array.
-If a row lists several students for one reason, return one record per student.`;
+If a row lists several students for one reason, return one record per student. If one student has several different violations, return one record per violation.`;
 }
 
 export async function extractFromImage(env: Env, image: { mime: string; base64: string }, knownReasons: string[], modelOverride?: string): Promise<{ records: Extracted[]; rejected: number }> {

@@ -53,6 +53,7 @@ export default function Settings() {
             <p className="text-xs text-ink-mute -mt-2">Each report covers the previous Monday to Sunday. Timezone: Asia/Kolkata. The scheduler checks every 30 minutes, so delivery may be up to 30 minutes after the chosen time.</p>
             <label className="flex items-center gap-3 min-h-[44px]"><input type="checkbox" className="h-5 w-5 accent-black" checked={s.attachPdf} onChange={(e) => set('attachPdf', e.target.checked)} /> Attach the PDF report</label>
             <label className="flex items-center gap-3 min-h-[44px]"><input type="checkbox" className="h-5 w-5 accent-black" checked={s.includeStudentNames} onChange={(e) => set('includeStudentNames', e.target.checked)} /> Include student names in the PDF (never in the email body)</label>
+            <label className="flex items-start gap-3 min-h-[44px]"><input type="checkbox" className="h-5 w-5 mt-0.5 accent-black shrink-0" checked={s.showDefaulterOfWeek} onChange={(e) => set('showDefaulterOfWeek', e.target.checked)} /> <span>Show the light-hearted “Defaulter of the Week” award on the dashboard and in reports. Turn off to hide student names from the award.</span></label>
             {err && <ErrorNote message={err} />}{saved && <p role="status" className="text-sm text-ok">Settings saved.</p>}
             <button className="btn-primary justify-self-start" disabled={saving}>{saving && <Spinner />} Save settings</button>
           </form>

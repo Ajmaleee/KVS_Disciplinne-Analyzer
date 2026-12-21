@@ -9,7 +9,7 @@ import { todayIST } from '@shared/periods';
 
 interface Item { id: string; file: File; url: string }
 interface Result {
-  batchId: string; status: string; extractedCount: number; uncertainCount: number; duplicateCount: number; failedImages: number; errors: string[];
+  batchId: string; status: string; extractedCount: number; uncertainCount: number; duplicateCount: number; failedImages: number; errors: string[]; newCategories?: string[];
   records: { recordId: string; studentName: string | null; class: string | null; section: string | null; reason: string | null; uncertain: boolean; duplicateStatus: string; confidence: number }[];
 }
 const MAX = 10;
@@ -96,6 +96,7 @@ export default function Upload() {
             <span className="text-sm"><b>{result.extractedCount}</b> records saved · <b>{result.uncertainCount}</b> uncertain · <b>{result.duplicateCount}</b> possible duplicates{result.failedImages ? ` · ${result.failedImages} photo(s) failed` : ''}</span>
             <Link className="underline text-sm ml-auto" to={`/history/${result.batchId}`}>Open this upload</Link>
           </div>
+          {!!result.newCategories?.length && <p className="px-4 pt-3 text-sm"><Flag>New category</Flag> {result.newCategories.join(', ')} was created and will be used for matching entries from now on.</p>}
           {result.errors.map((e) => <p key={e} className="px-4 pt-3 text-sm text-bad">{e} Upload that photo again.</p>)}
           {result.records.length === 0 && result.failedImages === 0 && <p className="p-4 text-sm text-ink-soft">No defaulter rows were found in the photo. Check that the whole list is visible and in focus.</p>}
           {result.records.length > 0 && (

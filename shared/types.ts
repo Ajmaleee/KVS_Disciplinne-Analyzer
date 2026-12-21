@@ -25,12 +25,12 @@ export interface BatchDoc {
 export interface Settings {
   schoolName: string; principalEmail: string; timezone: string;
   autoReportEnabled: boolean; reportWeekday: number; reportHour: number; reportMinute: number;
-  includeStudentNames: boolean; attachPdf: boolean;
+  includeStudentNames: boolean; attachPdf: boolean; showDefaulterOfWeek: boolean;
 }
 export const DEFAULT_SETTINGS: Settings = {
   schoolName: 'Kendriya Vidyalaya', principalEmail: '', timezone: 'Asia/Kolkata',
   autoReportEnabled: true, reportWeekday: 1, reportHour: 7, reportMinute: 30,
-  includeStudentNames: true, attachPdf: true,
+  includeStudentNames: true, attachPdf: true, showDefaulterOfWeek: true,
 };
 export interface ReportLogDoc {
   id: string; kind: 'scheduled' | 'manual' | 'test'; from: string; to: string; recipient: string;

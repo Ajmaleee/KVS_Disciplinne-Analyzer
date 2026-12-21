@@ -2,7 +2,8 @@ import type { Env } from '../_lib/env';
 import { json } from '../_lib/http';
 import { audit, commit, getDoc, isConflict, queryDocs, setDoc, wCreate, wUpsert, type Write } from '../_lib/firestore';
 import { buildChain, extractRecords, loadAiConfig } from '../_lib/vision';
-import { canonicalReason, isUncertain, makeStudentId, normaliseName, type Extracted } from '../../shared/validate';
+import { isUncertain, makeStudentId, normaliseName, type Extracted } from '../../shared/validate';
+import { resolveCategory, SEED_CATEGORIES } from '../../shared/categories';
 import { isDate, todayIST } from '../../shared/periods';
 import type { RecordDoc } from '../../shared/types';
 
@@ -45,7 +46,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const failMsgs: string[] = [];
   const extracted: { img: number; e: Extracted }[] = [];
   try {
-    const known = ((JSON.parse(String((await getDoc(env, 'system/reasons'))?.list ?? '[]')) as string[]) ?? []);
+    const stored = ((JSON.parse(String((await getDoc(env, 'system/reasons'))?.list ?? '[]')) as string[]) ?? []);
+    const known = [...new Set([...SEED_CATEGORIES, ...stored])]; // the four standard categories always exist
+    const newCategories = new Set<string>();
     const cfg = await loadAiConfig(env), chain = await buildChain(env, cfg), usedModels = new Set<string>();
     const buffers = await Promise.all(files.map(async (f) => ({ mime: f.type, base64: toBase64(await f.arrayBuffer()) })));
     let next = 0;
@@ -58,16 +61,20 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     }));
 
     // Build records, then flag same-student same-day repeats (against the database and within this upload).
-    const existing = new Set((await queryDocs(env, 'records', { filters: [{ field: 'caughtDate', op: 'EQUAL', value: caughtDate }], select: ['studentId'] })).map((r) => r.studentId as string));
+    const existing = new Set((await queryDocs(env, 'records', { filters: [{ field: 'caughtDate', op: 'EQUAL', value: caughtDate }], select: ['studentId', 'reason'] })).map((r) => `${r.studentId}|${r.reason ?? ''}`));
     const seen = new Set<string>(), records: RecordDoc[] = [];
     for (const { e } of extracted) {
       const identified = !!e.studentName && !!e.class;
       const studentId = identified ? await makeStudentId(e.studentName!, e.class!, e.section) : null;
-      const dup = !!studentId && (existing.has(studentId) || seen.has(studentId));
-      if (studentId) seen.add(studentId);
+      const cat = resolveCategory(e.reason, e.originalReason, known);
+      if (cat.isNew && cat.category) { newCategories.add(cat.category); known.push(cat.category); } // later rows in this upload reuse it
+      // Duplicate = same student, same day, same category. Two different violations on one day are both kept unflagged.
+      const dupKey = `${studentId}|${cat.category ?? ''}`;
+      const dup = !!studentId && (existing.has(dupKey) || seen.has(dupKey));
+      if (studentId) seen.add(dupKey);
       records.push({
         recordId: crypto.randomUUID(), studentId, studentName: e.studentName, class: e.class, section: e.section,
-        reason: canonicalReason(e.reason, known), originalReason: e.originalReason, caughtDate, createdAt: uploadedAt, batchId,
+        reason: cat.category, originalReason: e.originalReason, caughtDate, createdAt: uploadedAt, batchId,
         confidence: e.confidence, duplicateStatus: dup ? 'possible_duplicate' : 'none', uncertain: isUncertain(e) || !identified,
       });
     }
@@ -83,7 +90,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         firstRecordedAt: first < caughtDate ? first : caughtDate, lastRecordedAt: last,
       }, { totalRecordedIncidents: n }));
     }
-    const newReasons = [...new Set([...known, ...records.map((r) => r.reason).filter((x): x is string => !!x)])].slice(0, 80);
+    const newReasons = [...new Set([...known, ...records.map((r) => r.reason).filter((x): x is string => !!x)])].filter((x) => !SEED_CATEGORIES.includes(x)).slice(0, 200);
     writes.push(wUpsert(env, 'system/reasons', { list: JSON.stringify(newReasons) }));
 
     const status = failMsgs.length === files.length ? 'failed' : failMsgs.length ? 'partial' : 'completed';
@@ -91,7 +98,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     writes.push(wUpsert(env, `uploadBatches/${batchId}`, { ...summary, processingStatus: status, aiModel: [...usedModels].join(', ').slice(0, 200) || null, error: failMsgs.join(' | ').slice(0, 900) || null }));
     await commit(env, writes);
     await audit(env, 'upload', `${batchId} ${status} ${records.length} records`);
-    return json({ batchId, status, ...summary, errors: failMsgs, records });
+    return json({ batchId, status, ...summary, errors: failMsgs, records, newCategories: [...newCategories] });
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Saving failed.';
     try { await setDoc(env, `uploadBatches/${batchId}`, { processingStatus: 'failed', error: message.slice(0, 300) }); } catch { /* best effort */ }

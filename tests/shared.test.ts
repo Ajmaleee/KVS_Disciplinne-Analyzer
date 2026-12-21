@@ -126,3 +126,95 @@ describe('weekly schedule', () => {
     expect(dueReport({ ...s, reportHour: 1, reportMinute: 0 }, new Date('2026-12-20T20:00:00Z'))).toEqual({ from: '2026-12-14', to: '2026-12-20' });
   });
 });
+
+import { matchSeed, resolveCategory, SEED_CATEGORIES } from '../shared/categories';
+describe('categories by meaning', () => {
+  it.each([
+    ['shoes not proper', 'Improper footwear'], ['wearing sandals', 'Improper footwear'], ['Sports shoe', 'Improper footwear'], ['slippers', 'Improper footwear'],
+    ['no id', 'Missing ID card'], ['ID card missing', 'Missing ID card'], ['identity card not worn', 'Missing ID card'], ['I-card', 'Missing ID card'],
+    ['untidy hair', 'Improper hair'], ['hair gel', 'Improper hair'], ['long hairs', 'Improper hair'], ['hair too long', 'Improper hair'],
+    ['bad haircut', 'Improper haircut'], ['hair style', 'Improper haircut'], ['hair not cut', 'Improper haircut'], ['stylish hair cut', 'Improper haircut'],
+  ])('%s -> %s', (text, cat) => { expect(matchSeed(text)).toBe(cat); });
+  it('does not force unrelated reasons into a standard category', () => {
+    for (const t of ['nails not cut', 'no belt', 'untidy tie', 'dirty uniform', 'coloured socks', 'card game']) expect(matchSeed(t)).toBeNull();
+  });
+  it('maps by the original handwriting even when the AI label is vague', () => {
+    expect(resolveCategory('Uniform issue', 'shoes', SEED_CATEGORIES)).toEqual({ category: 'Improper footwear', isNew: false });
+  });
+  it('creates a new category once, then reuses it (case, spacing and plurals ignored)', () => {
+    const known = [...SEED_CATEGORIES];
+    const first = resolveCategory('untrimmed nails', 'nails not cut', known);
+    expect(first).toEqual({ category: 'Untrimmed nails', isNew: true });
+    known.push(first.category!);
+    expect(resolveCategory('Untrimmed Nail', null, known)).toEqual({ category: 'Untrimmed nails', isNew: false });
+    expect(resolveCategory('UNTRIMMED  NAILS', 'x', known).isNew).toBe(false);
+  });
+  it('handles empty input', () => { expect(resolveCategory(null, null, SEED_CATEGORIES)).toEqual({ category: null, isNew: false }); });
+});
+
+import { award, awardHistory, bandReasons, calendar, compareBy, computeInsights, heatmap, repeatHistogram, topByWeeks, weekCompare, weekdayCompare, reasonShare, dayIndex } from '../shared/insights';
+const R = (id: string | null, name: string, cls: string | null, reason: string, date: string, over: Partial<SlimRecord> = {}): SlimRecord =>
+  ({ studentId: id, studentName: name, class: cls, section: 'A', reason, caughtDate: date, duplicateStatus: 'none', uncertain: false, ...over });
+
+describe('insights', () => {
+  // Week of Mon 2026-12-14. Asha caught 3x on 3 days, Bhanu 3x on 2 days, Chitra 1x.
+  const wk = [R('a', 'Asha', '8', 'Improper footwear', '2026-12-14'), R('a', 'Asha', '8', 'Missing ID card', '2026-12-15'), R('a', 'Asha', '8', 'Improper footwear', '2026-12-16'),
+    R('b', 'Bhanu', '10', 'Improper hair', '2026-12-14'), R('b', 'Bhanu', '10', 'Improper haircut', '2026-12-14'), R('b', 'Bhanu', '10', 'Improper hair', '2026-12-15'), R('c', 'Chitra', '6', 'Missing ID card', '2026-12-16')];
+  it('Defaulter of the Week: most entries, tie broken by distinct days', () => {
+    const a = award(wk, '2026-12-14', '2026-12-20');
+    expect(a.defaulters.map((d) => d.name)).toEqual(['Asha']); expect(a.defaulters[0]).toMatchObject({ entries: 3, days: 3 });
+    expect(a.topClass).toEqual({ class: '8', entries: 3 }); expect(a.entries).toBe(7);
+  });
+  it('shares the title on a full tie and ignores possible duplicates', () => {
+    const t = [R('a', 'Asha', '8', 'x', '2026-12-14'), R('a', 'Asha', '8', 'x', '2026-12-15'), R('b', 'Bhanu', '9', 'x', '2026-12-14'), R('b', 'Bhanu', '9', 'x', '2026-12-15'), R('b', 'Bhanu', '9', 'x', '2026-12-15', { duplicateStatus: 'possible_duplicate' })];
+    expect(award(t, '2026-12-14', '2026-12-20').defaulters.map((d) => d.name).sort()).toEqual(['Asha', 'Bhanu']);
+  });
+  it('gives no title when nobody was caught twice', () => {
+    expect(award([R('a', 'A', '8', 'x', '2026-12-14'), R('b', 'B', '8', 'x', '2026-12-15')], '2026-12-14', '2026-12-20').defaulters).toEqual([]);
+    expect(award([], '2026-12-14', '2026-12-20')).toMatchObject({ entries: 0, defaulters: [], topClass: null });
+  });
+  it('award history covers previous weeks only', () => {
+    const h = awardHistory(wk, '2026-12-21', 2); expect(h[0].weekStart).toBe('2026-12-14'); expect(h[0].defaulters[0].name).toBe('Asha'); expect(h[1].weekStart).toBe('2026-12-07');
+  });
+  it('compares this week with the same point last week, not the full previous week', () => {
+    const prev = [R('a', 'A', '8', 'Improper hair', '2026-12-07'), R('a', 'A', '8', 'Improper hair', '2026-12-08'), R('a', 'A', '8', 'Improper hair', '2026-12-11')];
+    const w = weekCompare([...wk, ...prev], '2026-12-16'); // Wednesday
+    expect(w.totals).toMatchObject({ current: 7, previousFull: 3, previousSamePoint: 2, diffSamePoint: 5 }); expect(w.daysElapsed).toBe(3);
+    expect(w.byWeekday[0]).toEqual({ day: 'Mon', current: 3, previous: 1 });
+  });
+  it('week comparison is honest when last week was empty', () => { expect(weekCompare(wk, '2026-12-16').totals.pctSamePoint).toBeNull(); });
+  it('reason share sums to ~100 and sorts by count', () => {
+    const s = reasonShare(wk); expect(s[0].entries).toBeGreaterThanOrEqual(s[1].entries); expect(Math.round(s.reduce((n, x) => n + x.share, 0))).toBe(100);
+  });
+  it('heatmap groups the long tail into Other', () => {
+    const many = Array.from({ length: 10 }, (_, i) => R('s' + i, 'S' + i, '8', 'Reason ' + i, '2026-12-14'));
+    const h = heatmap(many, 4); expect(h.reasons).toHaveLength(4); expect(h.reasons[3]).toBe('Other'); expect(h.cells[0].reduce((a, b) => a + b, 0)).toBe(10);
+  });
+  it('repeat histogram and rate', () => {
+    const h = repeatHistogram(wk); expect(h.buckets.map((b) => b.students)).toEqual([1, 0, 2, 0, 0]); expect(h.repeatRate).toBe(66.7);
+  });
+  it('top by distinct weeks', () => {
+    const t = topByWeeks([R('a', 'A', '8', 'x', '2026-12-01'), R('a', 'A', '8', 'x', '2026-12-08'), R('a', 'A', '8', 'x', '2026-12-09'), R('b', 'B', '8', 'x', '2026-12-08'), R('b', 'B', '8', 'x', '2026-12-09'), R('b', 'B', '8', 'x', '2026-12-10')]);
+    expect(t[0]).toMatchObject({ studentId: 'a', weeks: 2, entries: 3 });
+  });
+  it('calendar is Monday-aligned, 12 weeks, marks future days', () => {
+    const c = calendar(wk, '2026-12-16'); expect(c.cells).toHaveLength(84); expect(dayIndex(c.cells[0].date)).toBe(0); expect(c.cells.find((x) => x.date === '2026-12-17')!.future).toBe(true);
+    expect(c.cells.find((x) => x.date === '2026-12-14')!.entries).toBe(3);
+  });
+  it('class bands and compareBy', () => {
+    expect(bandReasons(wk).rows.map((r) => r.band)).toEqual(['Classes 6–8', 'Classes 9–12']);
+    expect(compareBy(wk, [], (r) => r.class ?? '', (a, b) => +a - +b).map((c) => c.key)).toEqual(['6', '8', '10']);
+    expect(weekdayCompare(wk, [])[0].current).toBe(3);
+  });
+  it('computeInsights composes everything and honours the duplicate toggle', () => {
+    const raw = [...wk, R('a', 'Asha', '8', 'Improper footwear', '2026-12-14', { duplicateStatus: 'possible_duplicate', uncertain: true })];
+    const first = new Map([['a', '2026-12-14'], ['b', '2026-11-01']]);
+    const i = computeInsights(raw, { from: '2026-12-01', to: '2026-12-20', today: '2026-12-16', firstSeen: first, dedupe: false });
+    const d = computeInsights(raw, { from: '2026-12-01', to: '2026-12-20', today: '2026-12-16', firstSeen: first, dedupe: true });
+    expect(i.highlights.entries).toBe(8); expect(d.highlights.entries).toBe(7);
+    expect(i.awards.current.defaulters[0].name).toBe('Asha'); expect(i.awards.current.defaulters[0].entries).toBe(3); // duplicate ignored for the award
+    expect(i.newVsReturning.at(-1)).toMatchObject({ newStudents: 2, returning: 1 }); // a,c are new this week; b first seen in Nov
+    expect(i.quality.at(-1)).toMatchObject({ uncertain: 1, duplicates: 1 });
+    expect(i.calendar.cells).toHaveLength(84);
+  });
+});

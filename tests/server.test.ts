@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeStats } from '../shared/analytics';
 import { buildPrompt } from '../functions/_lib/gemini';
-import { emailHtml, subject, changeText, type ReportData } from '../functions/_lib/report';
+import { emailHtml, subject, changeText, reportInsights, type ReportData } from '../functions/_lib/report';
 import { reportPdf } from '../functions/_lib/pdf';
 import { toCsv, toXlsx, type ExportRow } from '../functions/_lib/export';
 import { validateSettings } from '../functions/_lib/settings';
@@ -10,8 +10,9 @@ import { unzipSync, strFromU8 } from 'fflate';
 
 const r = (n: string, c: string, reason: string, d: string) => ({ studentId: n, studentName: n, class: c, section: 'A', reason, caughtDate: d, duplicateStatus: 'none', uncertain: false });
 const cur = computeStats([r('a1', '8', 'Missing ID card', '2026-12-14'), r('a1', '8', 'Improper footwear', '2026-12-15'), r('b2', '10', 'Missing ID card', '2026-12-16')]);
+const curRecs = [r('a1', '8', 'Missing ID card', '2026-12-14'), r('a1', '8', 'Improper footwear', '2026-12-15'), r('b2', '10', 'Missing ID card', '2026-12-16')];
 const report: ReportData = { school: 'KV Test <School>', range: { from: '2026-12-14', to: '2026-12-20' }, previous: { from: '2026-12-07', to: '2026-12-13' }, generatedAt: '2026-12-21T02:00:00Z',
-  current: cur, prev: computeStats([]), diff: 3, pct: null, includeStudents: true };
+  current: cur, prev: computeStats([]), diff: 3, pct: null, includeStudents: true, insights: reportInsights(curRecs, [], { from: '2026-12-14', to: '2026-12-20' }, true) };
 
 describe('reports', () => {
   it('subject matches the required format', () => {
@@ -24,6 +25,18 @@ describe('reports', () => {
     expect(h).toContain('KV Test &lt;School&gt;');
     expect(h).not.toContain('a1');
     expect(h).toContain('Class 8');
+  });
+  it('email carries categories, comparison, awards and bars but no student names', () => {
+    const h = emailHtml(report, true);
+    expect(h).toContain('Missing ID card'); expect(h).toContain('Defaulter of the Week'); expect(h).toContain('a student recorded <b>2 times</b>');
+    expect(h).toContain('Class of the Week'); expect(h).toContain('bgcolor="#A4533B"'); expect(h).not.toContain('a1'); expect(h).not.toContain('Asha');
+  });
+  it('zero values draw no bar (a 0% table cell would otherwise render full width)', () => {
+    const h = emailHtml(report, true); expect(h).not.toMatch(/width="0%"/);
+  });
+  it('awards can be switched off', () => {
+    const off = { ...report, insights: { ...report.insights, showAward: false } };
+    expect(emailHtml(off, true)).not.toContain('Defaulter of the');
   });
   it('produces a valid PDF', async () => {
     const bytes = await reportPdf(report);

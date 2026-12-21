@@ -25,6 +25,7 @@ export function fromFields(fields: Record<string, Record<string, unknown>> = {})
     else if ('doubleValue' in v) out[k] = v.doubleValue as number;
     else if ('booleanValue' in v) out[k] = v.booleanValue as boolean;
     else if ('timestampValue' in v) out[k] = v.timestampValue as string;
+    else if ('arrayValue' in v) out[k] = JSON.stringify((((v.arrayValue as { values?: { stringValue?: string }[] }).values) ?? []).map((x) => x.stringValue ?? ''));
     else out[k] = null;
   }
   return out;

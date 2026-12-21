@@ -25,6 +25,14 @@ Changes need `ADMIN_KEY`, and a provider can only be chosen once its key secret 
 - **Privacy:** free models may be served by providers that log or train on prompts, and prompts contain student names. Use synthetic lists with free models. Turn on *Strict privacy* (OpenRouter only sends to providers that do not store or train on data; many free models become unavailable) or use the Claude API for real records.
 - Each upload records which model read it (shown in Upload History). "Test connection" checks the key and model name only, not image quality; test accuracy with a synthetic photo.
 
+## Categories and analytics
+- **Standard categories** (built in): Improper hair, Improper haircut, Improper footwear, Missing ID card. Entries are matched by *meaning* (shoes, sandals, slippers go to Improper footwear; "no id", identity card go to Missing ID card), first by deterministic rules on what was written, then by the AI's label.
+- **New categories:** if a reason fits none of the four (for example "nails not cut"), a new category is created, stored, and reused for every similar entry from then on (case, spacing and plurals are ignored). The upload result lists any new category.
+- **Duplicates:** the same student, same day and same category is flagged as a possible duplicate. Two different violations on one day are both kept unflagged.
+- **Defaulter of the Week:** the student with the most entries in the week (needs 2 or more; possible duplicates ignored; ties broken by distinct days, up to 3 share the title). Also Class of the Week and Reason of the Week. It is a light-hearted award about students: switch it off in Settings to remove the names. In emails it never shows a name; the PDF shows names only if student names are enabled.
+- **Dashboard and Analytics:** week vs last week (same weekdays, so a Monday is compared with last Monday), category donut and trends, class-by-category heatmap, calendar heatmap, busiest weekdays, repeat-recording histogram, new vs returning students, running total, data-quality trend and more.
+- **Reports:** the email and PDF carry the category comparison, weekday comparison, class comparison, awards, heatmap and repeat statistics.
+
 ## 3. Resend
 1. resend.com > Domains > Add your domain (a school or personal domain you control; you cannot verify a gmail.com address).
 2. Add the DNS records Resend shows (SPF, DKIM) at your DNS provider; click Verify.
